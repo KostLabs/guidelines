@@ -19,3 +19,9 @@ defaults:
       path: ""
     values:
       layout: "default"
+
+# Skill sources are packaged into downloads/skills/*.zip by scripts/build-skills.sh;
+# don't render the raw SKILL.md files as site pages.
+exclude:
+  - skills
+  - scripts

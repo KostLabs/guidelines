@@ -9,6 +9,34 @@ This document outlines the coding conventions and practices for the project, spe
 
 ---
 
+# Agent Skills
+
+These guidelines are also available as [Agent Skills](https://agentskills.io): Markdown instruction files that AI coding agents (Claude Code, Claude.ai, and other agents that support the `SKILL.md` format) load automatically when they work on Go code.
+
+| Skill | Covers | Download |
+|---|---|---|
+| `kostlabs-go-style` | Naming, files and packages, formatting, error handling, enums, defer, named returns | [zip](downloads/skills/kostlabs-go-style.zip) |
+| `kostlabs-go-design` | Interfaces, code smells, generics, embedding, SOLID | [zip](downloads/skills/kostlabs-go-design.zip) |
+| `kostlabs-go-observability` | Logging, REST middleware, context propagation | [zip](downloads/skills/kostlabs-go-observability.zip) |
+| `kostlabs-go-testing` | Table-driven Given / When / Then tests | [zip](downloads/skills/kostlabs-go-testing.zip) |
+| `kostlabs-go-tdd` | Test-driven development: business case as mocked tests first, then code | [zip](downloads/skills/kostlabs-go-tdd.zip) |
+| `kostlabs-code-review` | Review checklist, draft PRs, 4-eye principle, commit messages | [zip](downloads/skills/kostlabs-code-review.zip) |
+
+**[Download all skills (zip)](downloads/skills/kostlabs-skills.zip)**. You can also read the sources on [GitHub](https://github.com/KostLabs/guidelines/tree/master/skills).
+
+**Claude Code** (all projects):
+
+```sh
+curl -fsSL https://practices.kostlabs.org/downloads/skills/kostlabs-skills.zip -o /tmp/kostlabs-skills.zip
+unzip -o /tmp/kostlabs-skills.zip -d ~/.claude/skills
+```
+
+For a single repository only, unzip into `.claude/skills` at the repository root instead and commit it.
+
+**Claude.ai**: upload each per-skill zip under *Settings → Capabilities → Skills*.
+
+---
+
 # General Coding Standards
 
 ## Naming Conventions
@@ -1575,6 +1603,171 @@ func TestGetUser(t *testing.T) {
 ```
 
 The bad example has no clear structure, tests only the happy path, and produces an opaque failure message if it breaks.
+
+## Test-Driven Development
+
+New features and bug fixes start with tests. Before writing any production code, describe the business case as tests that use mocked dependencies. Then write only the code needed to make those tests pass. The tests become an executable specification of what the business asked for, and the code follows that specification.
+
+### The cycle: Red → Green → Refactor
+
+1. **Describe the business case.** Write the acceptance criteria as a list of scenarios in plain language, including the failure cases. Each scenario becomes one test case name.
+2. **Red: write the tests first.** Turn each scenario into a Given / When / Then table case. Declare the interfaces the code will need (on the consumer side) and mock them. Run the tests and confirm they fail *because the behaviour is missing*, not because of a typo or a broken setup.
+3. **Green: write the code.** Implement the minimum code that makes the tests pass. Don't add behaviour that no test asks for.
+4. **Refactor.** Clean up the code and the tests while every test stays green.
+5. **Repeat** for the next scenario or the next business rule.
+
+### Mocking rules
+
+- Mock **only the boundaries** of the unit under test: repositories, external APIs, queues, mailers, clocks. Never mock the unit itself.
+- Mocks implement the **consumer-side interfaces** the test drives out. Writing the test first is how you discover which interfaces the code needs.
+- Prefer small hand-written mocks in the `_test.go` file. Use a generator (for example `mockery` or `gomock`) only when the project already does.
+- Assert **behaviour** (returned values, errors, calls made on mocks), not internal implementation details.
+
+### Example
+
+**Business case:** *A visitor registers with an email and a password. The password must be at least 8 characters long. An email can only be registered once. After registration the user receives a welcome email.*
+
+**Step 1–2: tests first** (`service/user_test.go`)
+
+```go
+type mockUserRepository struct {
+    emailTaken bool
+    created    []*model.User
+}
+
+func (m *mockUserRepository) ExistsByEmail(ctx context.Context, email string) (bool, error) {
+    return m.emailTaken, nil
+}
+
+func (m *mockUserRepository) Create(ctx context.Context, user *model.User) error {
+    m.created = append(m.created, user)
+    return nil
+}
+
+type mockMailer struct {
+    sent []string
+}
+
+func (m *mockMailer) SendWelcome(ctx context.Context, email string) error {
+    m.sent = append(m.sent, email)
+    return nil
+}
+
+func TestUserService_Register(t *testing.T) {
+    tests := []struct {
+        name        string
+        email       string
+        password    string
+        emailTaken  bool
+        wantErr     error
+        wantCreated int
+        wantMails   int
+    }{
+        {
+            name:        "new user with valid password is created and welcomed",
+            email:       "alice@example.com",
+            password:    "s3cretpass",
+            wantCreated: 1,
+            wantMails:   1,
+        },
+        {
+            name:       "already registered email is rejected",
+            email:      "bob@example.com",
+            password:   "s3cretpass",
+            emailTaken: true,
+            wantErr:    ErrEmailTaken,
+        },
+        {
+            name:     "password shorter than 8 characters is rejected",
+            email:    "carol@example.com",
+            password: "short",
+            wantErr:  ErrPasswordTooShort,
+        },
+    }
+
+    for _, tc := range tests {
+        t.Run(tc.name, func(t *testing.T) {
+            // Given
+            repo := &mockUserRepository{emailTaken: tc.emailTaken}
+            mailer := &mockMailer{}
+            svc := NewUserService(repo, mailer)
+
+            // When
+            err := svc.Register(context.Background(), tc.email, tc.password)
+
+            // Then
+            assert.ErrorIs(t, err, tc.wantErr)
+            assert.Len(t, repo.created, tc.wantCreated)
+            assert.Len(t, mailer.sent, tc.wantMails)
+        })
+    }
+}
+```
+
+To compile the tests, add only the declarations they reference (interfaces, error values and the method signature) with an empty body, then run `go test ./service/...` and confirm every case fails on its assertion.
+
+**Step 3: code written from the tests** (`service/user.go`)
+
+```go
+var (
+    ErrEmailTaken       = errors.New("email already registered")
+    ErrPasswordTooShort = errors.New("password must be at least 8 characters")
+)
+
+const minPasswordLength = 8
+
+type UserRepository interface {
+    ExistsByEmail(ctx context.Context, email string) (bool, error)
+    Create(ctx context.Context, user *model.User) error
+}
+
+type Mailer interface {
+    SendWelcome(ctx context.Context, email string) error
+}
+
+type UserService struct {
+    repo   UserRepository
+    mailer Mailer
+}
+
+func NewUserService(repo UserRepository, mailer Mailer) *UserService {
+    return &UserService{repo: repo, mailer: mailer}
+}
+
+func (s *UserService) Register(ctx context.Context, email, password string) error {
+    if len(password) < minPasswordLength {
+        return ErrPasswordTooShort
+    }
+
+    taken, err := s.repo.ExistsByEmail(ctx, email)
+    if err != nil {
+        return fmt.Errorf("checking email availability failed: %w", err)
+    }
+
+    if taken {
+        return ErrEmailTaken
+    }
+
+    // Password hashing and storage omitted for brevity.
+    if err := s.repo.Create(ctx, &model.User{Email: email}); err != nil {
+        return fmt.Errorf("creating user failed: %w", err)
+    }
+
+    if err := s.mailer.SendWelcome(ctx, email); err != nil {
+        return fmt.Errorf("sending welcome email failed: %w", err)
+    }
+
+    return nil
+}
+```
+
+**Bad Example:** writing `Register` first and adding a single happy-path test afterwards. The test then describes whatever the code happens to do, not what the business asked for, and the rejection rules may never be tested.
+
+### Rules
+
+- **Never change a test just to make it pass.** A test only changes when the business case changes, and that change should be agreed with whoever owns the requirement.
+- **Bug fixes start with a failing test** that reproduces the bug.
+- Keep the test commit and the implementation in the same PR. Reviewers should be able to read the tests as the specification.
 
 ---
 

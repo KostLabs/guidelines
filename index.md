@@ -20,7 +20,7 @@ These guidelines are also available as [Agent Skills](https://agentskills.io): M
 | `kostlabs-go-observability` | Logging, REST middleware, context propagation | [zip](downloads/skills/kostlabs-go-observability.zip) |
 | `kostlabs-go-testing` | Table-driven Given / When / Then tests | [zip](downloads/skills/kostlabs-go-testing.zip) |
 | `kostlabs-go-tdd` | Test-driven development: business case as mocked tests first, then code | [zip](downloads/skills/kostlabs-go-tdd.zip) |
-| `kostlabs-code-review` | Review checklist, draft PRs, 4-eye principle, commit messages | [zip](downloads/skills/kostlabs-code-review.zip) |
+| `kostlabs-code-review` | Review checklist, draft PRs, 4-eye principle, commit messages. For the four-agent panel review (architect, SRE, QA, pentester), see [code-review-skillset](https://github.com/KostLabs/code-review-skillset) | [zip](downloads/skills/kostlabs-code-review.zip) |
 
 **[Download all skills (zip)](downloads/skills/kostlabs-skills.zip)**. You can also read the sources on [GitHub](https://github.com/KostLabs/guidelines/tree/master/skills).
 

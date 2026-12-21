@@ -20,6 +20,10 @@ The product team that ships a change is responsible for it until it reaches prod
 4. Report findings ranked by severity: **correctness and security**, then **guideline violations**, then **nits**. Cite `file:line`, quote the rule and suggest the fix.
 5. Don't approve a change that you or the author have not verified in action, through local tests, a demo or a test environment.
 
+## Panel review
+
+For a full review, use the `kostlabs-code-review-panel` skill from [KostLabs/code-review-skillset](https://github.com/KostLabs/code-review-skillset). It runs four reviewer agents in parallel (Software Solutions Architect, SRE, QA Engineer, Cybersecurity Pentester) and merges their findings into one review.
+
 ## Self-review checklist (author, before you request review)
 
 ```
